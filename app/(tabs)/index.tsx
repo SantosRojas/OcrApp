@@ -1,75 +1,299 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, TouchableOpacity, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
+import CameraView from '@/components/CameraView';
+import ImageRegionSelector from '@/components/ImageRegionSelector';
+import { OCRService } from '@/services/ocrService';
+
+type AppState = 'home' | 'camera' | 'selecting' | 'processing' | 'result';
 
 export default function HomeScreen() {
+  const [appState, setAppState] = useState<AppState>('home');
+  const [capturedImage, setCapturedImage] = useState<string>('');
+  const [ocrResult, setOcrResult] = useState<string>('');
+  const [, setIsLoading] = useState(false);
+
+  const handleTakePhoto = () => {
+    setAppState('camera');
+  };
+
+  const handleSelectFromLibrary = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: false,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setCapturedImage(result.assets[0].uri);
+        setAppState('selecting');
+      }
+    } catch {
+      Alert.alert('Error', 'No se pudo seleccionar la imagen');
+    }
+  };
+
+  const handlePhotoTaken = (uri: string) => {
+    setCapturedImage(uri);
+    setAppState('selecting');
+  };
+
+  const handleRegionSelected = async (croppedImageUri: string) => {
+    setAppState('processing');
+    setIsLoading(true);
+    
+    try {
+      const result = await OCRService.processImage(croppedImageUri);
+      
+      if (result.success && result.text) {
+        setOcrResult(result.text);
+        setAppState('result');
+      } else {
+        Alert.alert(
+          'Error de OCR', 
+          result.error || 'No se pudo procesar la imagen. Verifica que el servidor esté ejecutándose en el puerto 800.'
+        );
+        setAppState('home');
+      }
+    } catch {
+      Alert.alert('Error', 'Error de conexión con el servidor OCR');
+      setAppState('home');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCancel = () => {
+    setCapturedImage('');
+    setOcrResult('');
+    setAppState('home');
+  };
+
+  const handleStartOver = () => {
+    setCapturedImage('');
+    setOcrResult('');
+    setAppState('home');
+  };
+
+  // Estado de cámara
+  if (appState === 'camera') {
+    return (
+      <CameraView 
+        onPhotoTaken={handlePhotoTaken} 
+        onCancel={handleCancel}
+      />
+    );
+  }
+
+  // Estado de selección de región
+  if (appState === 'selecting') {
+    return (
+      <ImageRegionSelector
+        imageUri={capturedImage}
+        onRegionSelected={handleRegionSelected}
+        onCancel={handleCancel}
+      />
+    );
+  }
+
+  // Estado de procesamiento
+  if (appState === 'processing') {
+    return (
+      <ThemedView style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#007AFF" />
+        <ThemedText style={styles.processingText}>Procesando imagen con OCR...</ThemedText>
+        <ThemedText style={styles.waitText}>Por favor espera un momento</ThemedText>
+      </ThemedView>
+    );
+  }
+
+  // Estado de resultado
+  if (appState === 'result') {
+    return (
+      <ThemedView style={styles.container}>
+        <ThemedView style={styles.header}>
+          <ThemedText type="title">📄 Texto Extraído</ThemedText>
+        </ThemedView>
+        
+        <ScrollView style={styles.resultContainer}>
+          <ThemedView style={styles.resultBox}>
+            <ThemedText style={styles.resultText}>{ocrResult}</ThemedText>
+          </ThemedView>
+        </ScrollView>
+        
+        <ThemedView style={styles.buttonContainer}>
+          <TouchableOpacity style={styles.primaryButton} onPress={handleStartOver}>
+            <Ionicons name="camera" size={20} color="white" />
+            <ThemedText style={styles.buttonText}>Nueva imagen</ThemedText>
+          </TouchableOpacity>
+        </ThemedView>
+      </ThemedView>
+    );
+  }
+
+  // Estado inicial (home)
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
+    <ThemedView style={styles.container}>
+      <ThemedView style={styles.header}>
+        <ThemedText type="title">📷 OCR App</ThemedText>
+        <ThemedText style={styles.subtitle}>
+          Captura texto de imágenes fácilmente
         </ThemedText>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
+
+      <ThemedView style={styles.mainContent}>
+        <ThemedView style={styles.featuresContainer}>
+          <ThemedView style={styles.feature}>
+            <Ionicons name="camera" size={32} color="#007AFF" />
+            <ThemedText style={styles.featureTitle}>1. Toma una foto</ThemedText>
+            <ThemedText style={styles.featureText}>Usa la cámara o selecciona una imagen</ThemedText>
+          </ThemedView>
+          
+          <ThemedView style={styles.feature}>
+            <Ionicons name="crop" size={32} color="#007AFF" />
+            <ThemedText style={styles.featureTitle}>2. Selecciona la región</ThemedText>
+            <ThemedText style={styles.featureText}>Elige el área con texto de interés</ThemedText>
+          </ThemedView>
+          
+          <ThemedView style={styles.feature}>
+            <Ionicons name="text" size={32} color="#007AFF" />
+            <ThemedText style={styles.featureTitle}>3. Extrae el texto</ThemedText>
+            <ThemedText style={styles.featureText}>Obtén el texto de la imagen procesada</ThemedText>
+          </ThemedView>
+        </ThemedView>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
+
+      <ThemedView style={styles.buttonContainer}>
+        <TouchableOpacity style={styles.primaryButton} onPress={handleTakePhoto}>
+          <Ionicons name="camera" size={20} color="white" />
+          <ThemedText style={styles.buttonText}>Tomar foto</ThemedText>
+        </TouchableOpacity>
+        
+        <TouchableOpacity style={styles.secondaryButton} onPress={handleSelectFromLibrary}>
+          <Ionicons name="images" size={20} color="#007AFF" />
+          <ThemedText style={styles.secondaryButtonText}>Seleccionar imagen</ThemedText>
+        </TouchableOpacity>
       </ThemedView>
-    </ParallaxScrollView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  header: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+  },
+  subtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginTop: 8,
+    opacity: 0.7,
+  },
+  mainContent: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  featuresContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 30,
+  },
+  feature: {
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  featureTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginTop: 12,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  featureText: {
+    fontSize: 14,
+    textAlign: 'center',
+    opacity: 0.7,
+    lineHeight: 20,
+  },
+  buttonContainer: {
+    paddingHorizontal: 20,
+    paddingVertical: 30,
+    gap: 15,
+  },
+  primaryButton: {
+    backgroundColor: '#007AFF',
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 12,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  secondaryButton: {
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    borderColor: '#007AFF',
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  buttonText: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  secondaryButtonText: {
+    color: '#007AFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  processingText: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginTop: 20,
+    textAlign: 'center',
+  },
+  waitText: {
+    fontSize: 14,
+    marginTop: 8,
+    opacity: 0.7,
+    textAlign: 'center',
+  },
+  resultContainer: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  resultBox: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    padding: 20,
+    marginVertical: 10,
+    borderWidth: 1,
+    borderColor: '#e9ecef',
+  },
+  resultText: {
+    fontSize: 16,
+    lineHeight: 24,
+    color: '#2c3e50',
   },
 });
